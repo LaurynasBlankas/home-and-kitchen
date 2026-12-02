@@ -5,7 +5,7 @@ import { Agent, fetch as undiciFetch } from "undici";
 import net from "node:net";
 
 export type Recipe = { title: string; source_url: string; prep_time_minutes: number | null; cook_time_minutes: number | null; servings: string | null; ingredients: {item:string;amount:string;unit:string;notes:string}[]; instructions: string[] };
-function isPrivate(ip: string) {
+function isPrivate(ip: string): boolean {
   if (net.isIPv4(ip)) {
     const n=ip.split(".").map(Number); const a=n[0]!,b=n[1]!,c=n[2]!;
     return a===0||a===10||a===127||a>=224||(a===100&&b!>=64&&b!<=127)||(a===169&&b===254)||(a===172&&b!>=16&&b!<=31)||(a===192&&(b===0||b===168||b===0&&c===2))||(a===198&&(b===18||b===19||b===51&&c===100))||(a===203&&b===0&&c===113);

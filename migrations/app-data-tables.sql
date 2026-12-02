@@ -16,6 +16,7 @@ CREATE INDEX IF NOT EXISTS home_items_category_idx ON home_items(category);
 CREATE TABLE IF NOT EXISTS kitchen_recipes (
   id text PRIMARY KEY,
   title text NOT NULL,
+  description text,
   source_url text NOT NULL,
   prep_time_minutes integer,
   cook_time_minutes integer,
@@ -33,6 +34,7 @@ CREATE TABLE IF NOT EXISTS visitor_demo_recipes (
   visitor_id text NOT NULL,
   url_hash text NOT NULL,
   title text NOT NULL,
+  description text,
   source_url text NOT NULL,
   prep_time_minutes integer,
   cook_time_minutes integer,

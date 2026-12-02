@@ -6,7 +6,7 @@ import { auth } from "@/auth";
 import { db } from "@/db";
 import { kitchenRecipes, rateLimits, visitorDemoRecipes } from "@/db/schema";
 import { cleanupExpired } from "@/lib/cleanup";
-import { extractRecipe, hashUrl } from "@/lib/recipe";
+import { extractRecipe, extractRecipeFromText, hashUrl } from "@/lib/recipe";
 
 export async function GET() {
   if (!db) return NextResponse.json({error:"Database is not configured"},{status:503});
@@ -29,12 +29,19 @@ export async function POST(request:NextRequest) {
     if(!ingredients.length)return NextResponse.json({error:"Add at least one ingredient."},{status:400});
     if(!instructions.length)return NextResponse.json({error:"Add at least one instruction."},{status:400});
     const numberOrNull=(value:unknown)=>{const number=Number(value);return value===null||value===""||value===undefined||!Number.isFinite(number)||number<0?null:Math.floor(number);};
-    const [saved]=await db.insert(kitchenRecipes).values({title,sourceUrl:`manual:${randomUUID()}`,prepTimeMinutes:numberOrNull(body.prep_time_minutes),cookTimeMinutes:numberOrNull(body.cook_time_minutes),servings:typeof body.servings==="string"?body.servings.trim()||null:null,ingredients,instructions,notes:typeof body.notes==="string"?body.notes.trim()||null:null}).returning();
+    const [saved]=await db.insert(kitchenRecipes).values({title,description:typeof body.description==="string"?body.description.trim()||null:null,sourceUrl:`manual:${randomUUID()}`,prepTimeMinutes:numberOrNull(body.prep_time_minutes),cookTimeMinutes:numberOrNull(body.cook_time_minutes),servings:typeof body.servings==="string"?body.servings.trim()||null:null,ingredients,instructions,notes:typeof body.notes==="string"?body.notes.trim()||null:null}).returning();
     return NextResponse.json(saved,{status:201});
   }
-  if(typeof body.url!=="string") return NextResponse.json({error:"A recipe URL is required"},{status:400});
+  const pastedText=typeof body.text==="string"?body.text.trim():"";
+  if(pastedText.length>30000)return NextResponse.json({error:"That text is too long. Paste up to 30,000 characters, including the recipe section."},{status:413});
+  let normalized:string|undefined;
+  if(!pastedText){
+    if(typeof body.url!=="string")return NextResponse.json({error:"Paste recipe text copied from a website."},{status:400});
+    try { const parsed=new URL(body.url); if(!["http:","https:"].includes(parsed.protocol))throw new Error(); normalized=parsed.toString(); }
+    catch { return NextResponse.json({error:"Enter a valid http or https recipe URL."},{status:400}); }
+  }
+  const key=normalized?hashUrl(normalized):createHash("sha256").update(pastedText).digest("hex");
   const cookieStore=await cookies(); let visitorId=cookieStore.get("hk_visitor")?.value; const isNew=!visitorId; if(!visitorId)visitorId=randomUUID();
-  let normalized:string; try { const parsed=new URL(body.url); if(!["http:","https:"].includes(parsed.protocol))throw new Error(); normalized=parsed.toString(); } catch { return NextResponse.json({error:"Enter a valid http or https recipe URL."},{status:400}); } const key=hashUrl(normalized);
   if(!owner) {
     const cached=await db.select().from(visitorDemoRecipes).where(and(eq(visitorDemoRecipes.urlHash,key),eq(visitorDemoRecipes.visitorId,visitorId))).limit(1);
     if(cached[0]&&cached[0].expiresAt>new Date()) { const res=NextResponse.json(cached[0]); if(isNew)res.cookies.set("hk_visitor",visitorId,{httpOnly:true,sameSite:"lax",secure:process.env.NODE_ENV==="production",maxAge:60*60*24*365,path:"/"}); return res; }
@@ -45,9 +52,10 @@ export async function POST(request:NextRequest) {
     await db.insert(rateLimits).values({visitorId,ipHash});
   }
   try {
-    const recipe=await extractRecipe(normalized);
-    if(owner) { const [saved]=await db.insert(kitchenRecipes).values({title:recipe.title,sourceUrl:recipe.source_url,prepTimeMinutes:recipe.prep_time_minutes,cookTimeMinutes:recipe.cook_time_minutes,servings:recipe.servings,ingredients:recipe.ingredients,instructions:recipe.instructions}).onConflictDoUpdate({target:kitchenRecipes.sourceUrl,set:{title:recipe.title,prepTimeMinutes:recipe.prep_time_minutes,cookTimeMinutes:recipe.cook_time_minutes,servings:recipe.servings,ingredients:recipe.ingredients,instructions:recipe.instructions,updatedAt:new Date()}}).returning(); return NextResponse.json(saved); }
-    const [saved]=await db.insert(visitorDemoRecipes).values({visitorId,urlHash:key,title:recipe.title,sourceUrl:recipe.source_url,prepTimeMinutes:recipe.prep_time_minutes,cookTimeMinutes:recipe.cook_time_minutes,servings:recipe.servings,ingredients:recipe.ingredients,instructions:recipe.instructions,expiresAt:new Date(Date.now()+86400000)}).returning();
+    const recipe=pastedText?await extractRecipeFromText(pastedText):await extractRecipe(normalized!);
+    const sourceUrl=pastedText?`pasted:${randomUUID()}`:recipe.source_url;
+    if(owner) { const [saved]=await db.insert(kitchenRecipes).values({title:recipe.title,description:recipe.description,sourceUrl,prepTimeMinutes:recipe.prep_time_minutes,cookTimeMinutes:recipe.cook_time_minutes,servings:recipe.servings,ingredients:recipe.ingredients,instructions:recipe.instructions}).onConflictDoUpdate({target:kitchenRecipes.sourceUrl,set:{title:recipe.title,description:recipe.description,prepTimeMinutes:recipe.prep_time_minutes,cookTimeMinutes:recipe.cook_time_minutes,servings:recipe.servings,ingredients:recipe.ingredients,instructions:recipe.instructions,updatedAt:new Date()}}).returning(); return NextResponse.json(saved); }
+    const [saved]=await db.insert(visitorDemoRecipes).values({visitorId,urlHash:key,title:recipe.title,description:recipe.description,sourceUrl,prepTimeMinutes:recipe.prep_time_minutes,cookTimeMinutes:recipe.cook_time_minutes,servings:recipe.servings,ingredients:recipe.ingredients,instructions:recipe.instructions,expiresAt:new Date(Date.now()+86400000)}).returning();
     const res=NextResponse.json(saved,{status:201}); if(isNew)res.cookies.set("hk_visitor",visitorId,{httpOnly:true,sameSite:"lax",secure:process.env.NODE_ENV==="production",maxAge:60*60*24*365,path:"/"}); return res;
   } catch(e) { return NextResponse.json({error:e instanceof Error?e.message:"Recipe extraction failed"},{status:422}); }
 }

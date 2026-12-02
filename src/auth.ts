@@ -7,7 +7,7 @@ import { db } from "@/db";
 const owners = new Set((process.env.OWNER_EMAILS ?? "").split(",").map(x => x.trim().toLowerCase()).filter(Boolean));
 export const { handlers, auth, signIn, signOut } = NextAuth({
   ...(db ? { adapter: DrizzleAdapter(db) } : {}),
-  providers: [Google, { ...GitHub, authorization: { params: { scope: "read:user user:email" } } }],
+  providers: [Google, GitHub],
   session: { strategy: db ? "database" : "jwt" },
   callbacks: {
     async signIn({ user, profile, account }) {

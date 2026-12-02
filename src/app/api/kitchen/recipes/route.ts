@@ -20,6 +20,18 @@ export async function POST(request:NextRequest) {
   if(!db)return NextResponse.json({error:"Database is not configured"},{status:503});
   await cleanupExpired();
   const session=await auth(); const owner=!!session?.isOwner; const body=await request.json();
+  if(body.manual===true) {
+    if(!owner)return NextResponse.json({error:"Only the owner can add recipes manually."},{status:403});
+    const title=typeof body.title==="string"?body.title.trim():"";
+    const ingredients=Array.isArray(body.ingredients)?body.ingredients.filter((x:any)=>x&&typeof x.item==="string"&&x.item.trim()).map((x:any)=>({item:x.item.trim(),amount:typeof x.amount==="string"?x.amount.trim():"",unit:typeof x.unit==="string"?x.unit.trim():"",notes:typeof x.notes==="string"?x.notes.trim():""})):[];
+    const instructions=Array.isArray(body.instructions)?body.instructions.filter((x:unknown)=>typeof x==="string").map((x:string)=>x.trim()).filter(Boolean):[];
+    if(!title)return NextResponse.json({error:"Recipe title is required."},{status:400});
+    if(!ingredients.length)return NextResponse.json({error:"Add at least one ingredient."},{status:400});
+    if(!instructions.length)return NextResponse.json({error:"Add at least one instruction."},{status:400});
+    const numberOrNull=(value:unknown)=>{const number=Number(value);return value===null||value===""||value===undefined||!Number.isFinite(number)||number<0?null:Math.floor(number);};
+    const [saved]=await db.insert(kitchenRecipes).values({title,sourceUrl:`manual:${randomUUID()}`,prepTimeMinutes:numberOrNull(body.prep_time_minutes),cookTimeMinutes:numberOrNull(body.cook_time_minutes),servings:typeof body.servings==="string"?body.servings.trim()||null:null,ingredients,instructions,notes:typeof body.notes==="string"?body.notes.trim()||null:null}).returning();
+    return NextResponse.json(saved,{status:201});
+  }
   if(typeof body.url!=="string") return NextResponse.json({error:"A recipe URL is required"},{status:400});
   const cookieStore=await cookies(); let visitorId=cookieStore.get("hk_visitor")?.value; const isNew=!visitorId; if(!visitorId)visitorId=randomUUID();
   let normalized:string; try { const parsed=new URL(body.url); if(!["http:","https:"].includes(parsed.protocol))throw new Error(); normalized=parsed.toString(); } catch { return NextResponse.json({error:"Enter a valid http or https recipe URL."},{status:400}); } const key=hashUrl(normalized);

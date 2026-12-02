@@ -9,10 +9,10 @@ const owners = new Set((process.env.OWNER_EMAILS ?? "").split(",").map(x => x.tr
 export const { handlers, auth, signIn, signOut } = NextAuth({
   ...(db ? {
     adapter: DrizzleAdapter(db, {
-      users: schema.users,
-      accounts: schema.accounts,
-      sessions: schema.sessions,
-      verificationTokens: schema.verificationTokens,
+      usersTable: schema.users,
+      accountsTable: schema.accounts,
+      sessionsTable: schema.sessions,
+      verificationTokensTable: schema.verificationTokens,
     }),
   } : {}),
   providers: [Google, GitHub],

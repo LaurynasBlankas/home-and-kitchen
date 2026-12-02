@@ -3,10 +3,18 @@ import Google from "next-auth/providers/google";
 import GitHub from "next-auth/providers/github";
 import { DrizzleAdapter } from "@auth/drizzle-adapter";
 import { db } from "@/db";
+import * as schema from "@/db/schema";
 
 const owners = new Set((process.env.OWNER_EMAILS ?? "").split(",").map(x => x.trim().toLowerCase()).filter(Boolean));
 export const { handlers, auth, signIn, signOut } = NextAuth({
-  ...(db ? { adapter: DrizzleAdapter(db) } : {}),
+  ...(db ? {
+    adapter: DrizzleAdapter(db, {
+      users: schema.users,
+      accounts: schema.accounts,
+      sessions: schema.sessions,
+      verificationTokens: schema.verificationTokens,
+    }),
+  } : {}),
   providers: [Google, GitHub],
   session: { strategy: db ? "database" : "jwt" },
   callbacks: {

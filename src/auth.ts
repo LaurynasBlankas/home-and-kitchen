@@ -16,7 +16,7 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
       verificationTokensTable: schema.verificationTokens,
     }),
   } : {}),
-  providers: [Google, GitHub],
+  providers: [Google({ authorization: { params: { prompt: "select_account" } } }), GitHub],
   session: { strategy: db ? "database" : "jwt" },
   callbacks: {
     async signIn({ user, profile, account }) {

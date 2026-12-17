@@ -60,11 +60,15 @@ export async function POST(request: NextRequest) {
   if (!owner && identity) {
     const cached = await db.select().from(visitorDemoRecipes).where(and(eq(visitorDemoRecipes.urlHash, key), eq(visitorDemoRecipes.visitorId, identity.id), gt(visitorDemoRecipes.expiresAt, new Date()))).limit(1);
     if (cached[0]) return attachVisitorCookie(NextResponse.json(cached[0]), identity);
-    const used = await db.select({ id: rateLimits.id }).from(rateLimits).where(and(eq(rateLimits.visitorId, identity.id), gt(rateLimits.createdAt, new Date(Date.now() - 86400000))));
-    if (used.length >= 3) return attachVisitorCookie(NextResponse.json({ error: "Guest limit reached: recipe extraction allows 3 requests per 24 hours." }, { status: 429 }), identity);
     const h = await headers();
-    const ip = (h.get("x-forwarded-for") ?? h.get("x-real-ip") ?? "unknown").split(",")[0]!.trim();
+    const ip = (h.get("x-vercel-forwarded-for") ?? h.get("x-forwarded-for") ?? "unknown").split(",")[0]!.trim();
     const ipHash = createHash("sha256").update(ip).digest("hex");
+    const scope = session?.user?.email ? eq(rateLimits.visitorId, identity.id) : eq(rateLimits.ipHash, ipHash);
+    const used = await db.select({ id: rateLimits.id }).from(rateLimits).where(and(scope, gt(rateLimits.createdAt, new Date(Date.now() - 86400000))));
+    const limitMessage = session?.user?.email
+      ? "Guest limit reached: recipe extraction allows 3 requests per 24 hours for this account."
+      : "Guest limit reached: anonymous recipe extraction allows 3 requests per 24 hours per internet connection. Guests sharing a connection share this limit.";
+    if (used.length >= 3) return attachVisitorCookie(NextResponse.json({ error: limitMessage }, { status: 429 }), identity);
     await db.insert(rateLimits).values({ visitorId: identity.id, ipHash });
   }
 
